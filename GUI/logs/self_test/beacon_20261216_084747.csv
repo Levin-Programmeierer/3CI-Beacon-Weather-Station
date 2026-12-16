@@ -1,0 +1,2 @@
+timestamp,temperature_c,bmp_temperature_c,humidity_percent,pressure_hpa,prediction,confidence_percent,prediction_ms,source,raw_json
+2026-12-16T08:47:47.855968+01:00,,,,,,,,SELF_TEST,"{""self_test"": true}"

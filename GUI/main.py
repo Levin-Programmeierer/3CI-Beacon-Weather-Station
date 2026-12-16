@@ -43,10 +43,10 @@ from PySide6.QtWidgets import (
 )
 
 
-APP_NAME = "BEACON - DEV VERSION"
+APP_NAME = "BEACON - DEV VERSION 1.1.0"
 BAUD_RATE = 115200
 SERIAL_TIMEOUT = 0.25
-LOG_DIRECTORY = Path(__file__).resolve().parent / "beacon_logs"
+LOG_DIRECTORY = Path(__file__).resolve().parent / "logs"
 
 
 class DataLogger:
@@ -335,6 +335,22 @@ class BeaconWindow(QMainWindow):
         # Create the central widget and vertical layout.
         central_widget = QWidget()
         central_layout = QVBoxLayout(central_widget)
+
+        # Display ESP32 firmware identification.
+        firmware_group = QGroupBox("ESP32 Firmware")
+        firmware_layout = QHBoxLayout(firmware_group)
+
+        self.firmware_name_label = QLabel("Unknown")
+        self.firmware_version_label = QLabel("Unknown")
+
+        firmware_layout.addWidget(QLabel("Firmware:"))
+        firmware_layout.addWidget(self.firmware_name_label)
+        firmware_layout.addStretch()
+
+        firmware_layout.addWidget(QLabel("Version:"))
+        firmware_layout.addWidget(self.firmware_version_label)
+
+        central_layout.addWidget(firmware_group)
 
         # Display the most recently received sensor measurements.
         statistics_group = QGroupBox("Sensor Statistics")
@@ -630,14 +646,19 @@ class BeaconWindow(QMainWindow):
             # Reject duplicate keys because their intended value would be ambiguous.
             if key in parsed:
                 raise ValueError(f"Duplicate sensor field: '{key}'")
+            #Firmware name is text, so I need to put an if statement for this special case
 
+            if key in ("FM_NAME", "FM_VERSION"):
+                parsed[key] = value
+
+            else:
             # Convert the sensor value to a number and report malformed values clearly.
-            try:
-                parsed[key] = float(value)
-            except ValueError as error:
-                raise ValueError(
-                    f"Sensor field '{key}' must contain a numeric value"
-                ) from error
+                try:
+                    parsed[key] = float(value)
+                except ValueError as error:
+                    raise ValueError(
+                        f"Sensor field '{key}' must contain a numeric value"
+                    ) from error
 
         # Reject messages that contained no usable key:value pairs.
         if not parsed:
@@ -652,6 +673,22 @@ class BeaconWindow(QMainWindow):
         try:
             # Parse either a JSON object or the ESP32's comma-separated key:value format.
             data = self.parse_sensor_message(raw_data)
+
+            # Update firmware identification only when supplied.
+            firmware_name = data.get("FM_NAME")
+            firmware_version = data.get("FM_VERSION")
+
+            if firmware_name is not None:
+                self.firmware_name_label.setText(str(firmware_name))
+                self.log(f"Firmware name: {firmware_name}", "SUCCESS")
+
+            if firmware_version is not None:
+                self.firmware_version_label.setText(f"v{firmware_version}")
+                self.log(f"Firmware version: {firmware_version}", "SUCCESS")
+
+            # Skip sensor processing for firmware-only messages.
+            if all(key in ("FM_NAME", "FM_VERSION") for key in data):
+                return
 
             # Parse known sensor fields and validate their physical input ranges.
             temperature = self.parse_number(data, "temperature", -80, 100)

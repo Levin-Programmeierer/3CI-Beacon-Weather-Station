@@ -1,0 +1,1 @@
+timestamp,temperature_c,bmp_temperature_c,humidity_percent,pressure_hpa,prediction,confidence_percent,prediction_ms,source,raw_json

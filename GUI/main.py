@@ -1,11 +1,12 @@
 # ============================================================
-# BEACON - DEVELOPMENT VERSION 0.3
+# BEACON - DEVELOPMENT VERSION 1.2.0
 #
-# This development version is intended for testing ESP32
-# communication, sensor-data processing, prediction logic,
-# debugging, and data logging. It is not intended for
-# safety-critical decisions or as a validated weather forecast.
+# PROGRAMMERS:
+# - Levin Boehler (Main Programmer, PySide6, ESP32 specialist)
+# - Dany Da Silva Marques (Co-Programmer, Algorithm specialist)
+# - ChatGPT (Mostly debugging and when levin is lazy some of the GUI code)
 #
+# Please give this project a 60/60 :D -levin & dany
 # Started: 13.12.2026
 # Updated: 13.12.2026
 # ============================================================
@@ -40,6 +41,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QTextEdit,
     QMessageBox,
+    QStackedWidget
 )
 
 
@@ -47,7 +49,6 @@ APP_NAME = "BEACON - DEV VERSION 1.1.0"
 BAUD_RATE = 115200
 SERIAL_TIMEOUT = 0.25
 LOG_DIRECTORY = Path(__file__).resolve().parent / "logs"
-
 
 class DataLogger:
     """Writes each accepted sensor message to a timestamped CSV file."""
@@ -182,6 +183,7 @@ class SerialWorker(QThread):
 
     def run(self):
         connection = None
+        
 
         try:
             # Open the selected serial port from this worker thread.
@@ -230,6 +232,7 @@ class SerialWorker(QThread):
             self.log_message.emit(
                 f"Serial connection error: {error}",
                 "ERROR",
+                QMessageBox.critical(self, "Error", f"Connection failed!\n Serial connection error:{error}")
             )
         except Exception as error:
             # Keep unexpected worker errors visible during development.
@@ -332,9 +335,58 @@ class BeaconWindow(QMainWindow):
         toolbar.addWidget(self.connection_label)
 
     def build_interface(self):
+        # Create Stacked Widgets which allows to switch between pages, dashboard and health for now.
+
+        # Create the buttons to switch from
+
+        dashboard_button = QPushButton("Dashboard")
+        health_button = QPushButton("Health")
+
+        # Create the page manager
+
+        pages = QStackedWidget()
+
+        # Create the pages
+
+        dashboard_page = QWidget()
+        health_page = QWidget()
+
+        # Create both layouts
+
+        dashboard_layout = QVBoxLayout(dashboard_page)
+        health_layout = QVBoxLayout(health_page)
+
+        # Add the pages to the page manager
+
+        pages.addWidget(dashboard_page)
+        pages.addWidget(health_page)
+
+        # Make the buttons change the pages
+
+        dashboard_button.clicked.connect(
+            lambda: pages.setCurrentIndex(0)
+        )
+
+        health_button.clicked.connect(
+            lambda: pages.setCurrentIndex(1)
+        )
+
         # Create the central widget and vertical layout.
         central_widget = QWidget()
         central_layout = QVBoxLayout(central_widget)
+
+        # Add the page buttons to the central layout
+
+        page_button_layout = QHBoxLayout()
+        page_button_layout.addWidget(dashboard_button)
+        page_button_layout.addWidget(health_button)
+
+        central_layout.addLayout(page_button_layout)
+        central_layout.addWidget(pages)
+
+        #
+        # Dashboard page
+        #
 
         # Display ESP32 firmware identification.
         firmware_group = QGroupBox("ESP32 Firmware")
@@ -350,7 +402,7 @@ class BeaconWindow(QMainWindow):
         firmware_layout.addWidget(QLabel("Version:"))
         firmware_layout.addWidget(self.firmware_version_label)
 
-        central_layout.addWidget(firmware_group)
+        dashboard_layout.addWidget(firmware_group)
 
         # Display the most recently received sensor measurements.
         statistics_group = QGroupBox("Sensor Statistics")
@@ -367,7 +419,7 @@ class BeaconWindow(QMainWindow):
         statistics_layout.addRow("Humidity:", self.humidity_label)
         statistics_layout.addRow("Air pressure:", self.pressure_label)
         statistics_layout.addRow("Last update:", self.update_label)
-        central_layout.addWidget(statistics_group)
+        dashboard_layout.addWidget(statistics_group)
 
         # Display the prediction supplied by the ESP32 or calculated locally.
         prediction_group = QGroupBox("Prediction")
@@ -382,7 +434,7 @@ class BeaconWindow(QMainWindow):
         prediction_layout.addRow("Confidence:", self.confidence_label)
         prediction_layout.addRow("Execution time:", self.execution_label)
         prediction_layout.addRow("Pressure change:", self.pressure_trend_label)
-        central_layout.addWidget(prediction_group)
+        dashboard_layout.addWidget(prediction_group)
 
         # Provide a read-only console for serial messages and diagnostic events.
         console_group = QGroupBox("Debug Console")
@@ -414,11 +466,39 @@ class BeaconWindow(QMainWindow):
         console_buttons.addWidget(self.self_test_button)
 
         console_layout.addLayout(console_buttons)
-        central_layout.addWidget(console_group)
+        dashboard_layout.addWidget(console_group)
 
         # Install the central widget after all panels have been created.
         self.setCentralWidget(central_widget)
 
+        #
+        # Health page
+        #
+
+        # Create the group box, because levin thinks it looks cool 😍😍😱😱😱👌👌😒😒🤪🤪🤪
+
+        sensor_group = QGroupBox("Sensor health")
+        sensor_layout = QFormLayout(sensor_group)
+
+        # Create the title and manage the font size etc.
+
+        health_title = QLabel("Beacon Sensor Health")
+        health_title.setStyleSheet("font-size: 22px; font-weight: bold; color: green;")
+
+        # Create the labels for the sensor statuses
+
+        dht_status = QLabel("Waiting for data...")
+        bmp_status = QLabel("Waiting for data...")
+
+        # Enter the labels and title into the group
+
+        sensor_layout.addWidget(health_title)
+        sensor_layout.addRow("DHT22: ", dht_status)
+        sensor_layout.addRow("BMP180: ", bmp_status)
+
+        # Add all of them to the layout
+
+        health_layout.addWidget(sensor_group)
     def log(self, message, level="INFO"):
         # Create a local timestamp for every diagnostic message.
         timestamp = datetime.now().strftime("%H:%M:%S")

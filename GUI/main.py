@@ -1,5 +1,11 @@
 # Written by Levin Boehler, started on 29.09.2026 at 18:36
 # Recoded in PySide6 by Levin at 31.10.2026 at 10:51
+# Recoded yet again by Levin at 22.12.2026 at 15:45
+# 2nd recode well et schäiss ausgesinn huet.
+# Happy christmas!
+
+# NOTICE: Most of this is vibe coded but in a way that there is enough comments for almost anyone to understand it.
+#         I also made sure that I understand most of what's happening here.
 
 #
 # Imports
@@ -31,6 +37,8 @@ from PySide6.QtCore import (
 )
 # System libraries
 import sys
+from pathlib import Path
+
 # For image loading
 # Vum Grafik Design Kuer
 # -> Icons fir buttons an esou
@@ -59,10 +67,23 @@ import data_handler
 
 # Constants
 
-PROGRAM_VERSION = 0.6
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_NAME = "Beacon - Weather Station"
+# First number = whole new version, second number = new feature, third number = patches / bug fixing
+PROGRAM_VERSION = "0.6.0"
+# Get the base folder, the folder that this file is saved in.
+# Parent stands for nothing else but the folder which contains this file.
+BASE_DIR = Path(__file__).resolve().parent
+# Assets folder, it's just a folder named assets in the base folder.
+ASSET_DIR = BASE_DIR / "assets"
+DEFAULT_PORT = "COM_3"
+DEFAULT_BAUDRATE = 115200
+REFRESH_INTERVAL_MS = 1000
 
 # Reusable functions / Icon loading, background loading, styles, etc.
+
+def asset_path(*parts: str) -> Path:
+    # Return an asset path relative to this file
+    return ASSET_DIR.joinpath(*parts)
 
 def apply_glass_button_style(button, radius=18):
 
@@ -100,7 +121,20 @@ def apply_glass_button_style(button, radius=18):
         }}
     """)
 
-def check_icon_availability(icon):
+def apply_label_style(label: QLabel, *, color: str = "#164D35") -> None:
+    label.setStyleSheet(
+        f"""
+                QLabel {{
+                    color: {color};
+                    background: rgba(235, 255, 242, 165);
+                    border: 1px solid rgba(255, 255, 255, 210);
+                    border-radius: 9px;
+                    padding: 8px 11px;
+                }}
+                """
+    )
+
+def load_icon(icon):
         BASE_DIR = Path(__file__).resolve().parent
         icon_path = BASE_DIR / "assets" / "icons" / icon
         return icon_path    
@@ -132,7 +166,7 @@ def load_fonts():
 # Other classes
 #
 
-#These classes arereplacement for QFrames, QPushbuttons, etc. automatically adding all styles
+#These classes are a replacement for QFrames, QPushbuttons, etc. automatically adding all styles
 # AKA less code Levin happy :D -> Levin faul
 
 
@@ -647,721 +681,145 @@ class StatusIndicator(QWidget):
             Qt.AlignmentFlag.AlignCenter
         )
 
+# Notice: 2nd recode restructured all of this crappy code to be more organized.
+# I also used Upper CamelCase this time for the window names.
 #
 # WINDOWS
 #
 
-# Create app instance
-app =  QApplication([])
-# Mainwindow
-class main_window(QWidget):
-    def __init__(self, settings, about, connection, custom_font, custom_font_bold):
-        super().__init__()
-        # Application settings
-        self.setWindowTitle("Beacon - Weather Station V0.5")
-        self.resize(800, 500)
-        self.setWindowOpacity(1.00)
-        self.custom_font = custom_font
-        self.custom_font_bold = custom_font_bold
+# Background window
+# This is basically used in every window next just to not repeat the background creation process.
+# Because yet again, Levin = faul :D
 
-        self.settingswindow = settings
-        self.aboutwindow = about
-        self.connectionwindow = connection
+class BackgroundWindow(QWidget):
+    def __init__(self, background_name: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        # Put the image into a pixmap
+        self.background_pixmap = QPixmap(str(asset_path("backgrounds", background_name)))
+        # Create a label to put the image inside of
+        self.background_label = QLabel(self)
+        self.background_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        # Put the label in the background
+        self.background_label.lower()
+        # Make the image scalable to a ratio that it isn't stretched.
+        self.background_label.setScaledContents(True)
+        # Detect if the image got loaded or not. To prevent crashes :D
+        if self.background_pixmap.isNull():
+            # Hide the background if it isn't loaded
+            self.background_label.hide()
+        else:
+            # Load the background if it is loaded
+            self.background_label.setPixmap(self.background_pixmap)
 
-        self.create_background()
+    def resizeEvent(self, event) -> None:
+        self.background_label.setGeometry(self.rect())
+        super().resizeEvent(event)
 
-        # Main Window Layout
-        self.main_layout = QHBoxLayout(self)
-        self.main_layout.setContentsMargins(20, 20, 20, 20)
-        self.main_layout.setSpacing(20)
+# Settings window
 
-        # Widget creation etc.
-        self.create_sidebar()
-        self.create_dashboard()
+class SettingsWindow(BackgroundWindow):
+    def __init__(self, regular_font: str, bold_font: str):
+        # Just call the imported class in this class and it'll create the background for you with the corresponding file name
+        # Easy peasy
+        super().__init__("b2.jpg")
+        self.setWindowTitle("Settings")
+        self.resize(600, 400)
+        self.regular_font = regular_font
+        self.bold_font = bold_font
 
-        self.main_layout.addWidget(self.sidebar)
-        self.main_layout.addLayout(self.dashboard_layout)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 20, 22, 20)
+        root.setSpacing(16)
 
-        # After setup
-        self.show()
+        header = QHBoxLayout()
+        close_button = AeroButton()
+        close_button.setIcon(load_icon("Sign026.ico"))
+        close_button.setIconSize(QSize(24, 24))
+        close_button.setFixedSize(42, 42)
+        close_button.setToolTip("Close Settings")
+        close_button.clicked.connect(self.hide)
 
-    def create_dashboard(self):
-        # To reuse so i dont need to copy paste. Vum SciPr Kuer. -> Nie code wiederhuelen
-        info_style = """
-                    QLabel {
-                        color: #164D35;
-                        border: 1px solid rgba(255, 255, 255, 210);
-                        border-radius: 8px;
-                        padding: 5px 9px;
-                        background-color: rgba(190, 255, 210, 155);
-                    }
-                """
+        title = QLabel("Settings")
+        title.setFont(QFont(regular_font, 26))
+        title.setStyleSheet("color: #164D35; background: transparent;")
+        header.addWidget(close_button)
+        header.addWidget(title)
+        header.addStretch()
+        root.addLayout(header)
 
-        self.dashboard_layout = QVBoxLayout()
-        self.dashboard_top = QHBoxLayout()
+        panel = GlassFrame(theme="green", radius=20)
+        panel_layout = QVBoxLayout(panel)
+        heading = QLabel("Application settings")
+        heading.setFont(QFont(bold_font, 16))
+        heading.setStyleSheet("color: #155C38; background: transparent;")
+        description = QLabel("Serial Port and baud-rate settings are available in Connection.")
+        description.setWordWrap(True)
+        description.setStyleSheet("color: #245B43; background: transparent;")
+        panel_layout.addWidget(heading)
+        panel_layout.addWidget(description)
+        panel_layout.addStretch()
+        root.addWidget(panel)
 
-        self.title = QLabel()
-        self.title.setText("Beacon - Weather Station")
-        self.title.setFont(QFont(self.custom_font, 30))
-        self.title.setStyleSheet("color: #000000;")
+class AboutWindow(BackgroundWindow):
+    def __init__(self, regular_font: str, bold_font: str):
+        # This is basically just a copy of the settingswindow just with modified parameters
+        super().__init__("b3.jpg")
+        self.setWindowTitle("About")
+        self.resize(600, 400)
+        self.regular_font = regular_font
+        self.bold_font = bold_font
 
-        glow = QGraphicsDropShadowEffect(self.title)
-        glow.setBlurRadius(22)
-        glow.setColor(QColor(80, 190, 255, 170))
-        glow.setOffset(0, 0)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 20, 22, 20)
 
-        self.title.setGraphicsEffect(glow)
+        header = QHBoxLayout()
+        close_button = AeroButton()
+        close_button.setIcon(load_icon("Sign026.ico"))
+        close_button.setIconSize(QSize(24, 24))
+        close_button.setFixedSize(42, 42)
+        close_button.setToolTip("Close Settings")
+        close_button.clicked.connect(self.hide)
 
-        icon_path = check_icon_availability("LM004.ico")
+        title = QLabel("About Beacon")
+        title.setFont(QFont(regular_font, 25))
+        title.setStyleSheet("color: #164D35; background: transparent;")
+        header.addWidget(close_button)
+        header.addWidget(title)
+        header.addStretch()
+        root.addLayout(header)
 
-        self.titleimg = QLabel()
-        self.titleimg.setPixmap(QPixmap(str(icon_path)))
-        self.titleimg.setFixedSize(60,60)
+        panel = GlassFrame(theme="green", radius=20)
+        panel.setMaximumWidth(540)
+        panel_layout = QVBoxLayout(panel)
 
-        # Temperatue & Humidity & Pressure & Forecast
+        heading = QLabel("Beacon - Weather Station")
+        heading.setFont(QFont(bold_font, 20))
+        heading.setStyleSheet("color: #155C38; background: transparent;")
 
-        self.statsFrame = GlassFrame(theme="green")
-        self.statsFrame.setFixedSize(300, 200)
-
-        self.statsVLayout = QVBoxLayout(self.statsFrame)
-
-        self.tempLabel = QLabel()
-        self.humidLabel = QLabel()
-        self.pressureLabel = QLabel()
-        self.tempLabel.setText("Temperature: ")
-        self.humidLabel.setText("Humidity: ")
-        self.pressureLabel.setText("Pressure: ")
-
-        self.tempLabel.setStyleSheet(info_style)
-        self.humidLabel.setStyleSheet(info_style)
-        self.pressureLabel.setStyleSheet(info_style)
-        self.tempLabel.setFont(QFont(self.custom_font, 12))
-        self.humidLabel.setFont(QFont(self.custom_font, 12))
-        self.pressureLabel.setFont(QFont(self.custom_font, 12))
-
-        self.statsVLayout.addWidget(self.tempLabel)
-        self.statsVLayout.addWidget(self.humidLabel)
-        self.statsVLayout.addWidget(self.pressureLabel)
-
-        self.dashboard_top.addWidget(self.title)
-        self.dashboard_top.addWidget(self.titleimg)
-        self.dashboard_top.addStretch()    
-
-        self.status_bar = GlassFrame(radius=22, shadow=True)
-        self.status_bar.setFixedSize(620, 100)
-
-        self.status_bar_layout = QHBoxLayout(self.status_bar)
-
-        self.connected_label = StatusIndicator()
-
-        self.status_bar_layout.addWidget(self.connected_label, alignment=Qt.AlignLeft)
-
-        self.time_label = QLabel()
-        self.time_label.setFont(QFont(self.custom_font, 20))
-        self.time_label.setStyleSheet("""
-            QLabel {
-                color: #FFFFFF;
-                background: transparent;
-                padding: 6px;
-            }
-        """)
-
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.update_stats)
-        self.timer.start(1000) # For updating the time
-
-        self.update_stats()
+        version = QLabel("Program version: " + PROGRAM_VERSION)
+        creator = QLabel("Created by: Levin Boehler & Dany Da Silva Marques")
+        for label in (version, creator):
+            apply_label_style(label)
         
-        self.status_bar_layout.addWidget(self.time_label, alignment=Qt.AlignRight)
+        panel_layout.addWidget(title)
+        panel_layout.addWidget(version)
+        panel_layout.addWidget(creator)
+        panel_layout.addStretch()
 
-        self.dashboard_layout.addLayout(self.dashboard_top)
-        self.dashboard_layout.addWidget(self.statsFrame)
-        self.dashboard_layout.addStretch()
-        self.dashboard_layout.addWidget(self.status_bar, alignment=Qt.AlignRight)
+        root.addStretch()
+        root.addWidget(panel, alignment=Qt.AlignmentFlag.AlignCenter)
+        root.addStretch()
 
-    def create_sidebar(self):
 
-        self.sidebar = GlassFrame(radius=18, shadow=True, hover_effect=True)
-        self.sidebar.setFixedSize(100, 450)
+def main() -> int:
+    regular_font, bold_font = load_fonts()
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName("Beacon Weather Station")
 
-        self.sidebarlayout = QVBoxLayout(self.sidebar) # <- Fir dass buttons erankommen
+    test = SettingsWindow(regular_font, bold_font)
+    test.show()
+    return app.exec()
 
-        # Buttons
-
-        # ESP32 Connection Settings Button
-
-        self.connection_button = AeroButton()
-
-        # Icon available check
-        icon_path = check_icon_availability("Net028.ico")
-
-        self.connection_button.setIcon(QIcon(str(icon_path)))
-        self.connection_button.setIconSize(QSize(48, 48))
-        self.connection_button.setFixedSize(60, 60)
-
-        apply_glass_button_style(self.connection_button)
-
-        self.sidebarlayout.addWidget(self.connection_button, alignment=Qt.AlignCenter)
-
-        # Settings Button
-
-        self.settings_button = AeroButton()
-        icon_path = check_icon_availability("Settings.png")
-
-        self.settings_button.setIcon(QIcon(str(icon_path)))
-        self.settings_button.setIconSize(QSize(48, 48))
-        self.settings_button.setFixedSize(60, 60)
-
-        apply_glass_button_style(self.settings_button)
-        
-        self.sidebarlayout.addWidget(self.settings_button, alignment=Qt.AlignCenter)
-
-        # About button
-
-        self.about_button = AeroButton()
-        icon_path = check_icon_availability("Alert002.ico")
-
-        self.about_button.setIcon(QIcon(str(icon_path)))
-        self.about_button.setIconSize(QSize(48, 48))
-        self.about_button.setFixedSize(60, 60)
-
-        apply_glass_button_style(self.about_button)
-
-        self.sidebarlayout.addWidget(self.about_button, alignment=Qt.AlignCenter)
-
-        self.settings_button.clicked.connect(self.settingswindow.show)
-        self.about_button.clicked.connect(self.aboutwindow.show)
-        self.connection_button.clicked.connect(self.connectionwindow.show)   
-
-    def create_background(self):
-
-
-        BASE_DIR = Path(__file__).resolve().parent
-        image_path = BASE_DIR / "assets" / "backgrounds" / "b1.jpg"
-
-        self.background_image = QPixmap(str(image_path))
-
-        self.background = QLabel(self)
-        self.background.setPixmap(self.background_image)
-        self.background.setScaledContents(True)
-
-        self.background.lower()
-        self.background.setGeometry(0, 0, 800, 500)
-
-    def load_settings(self):
-        pass
-
-    def update_stats(self):
-        current_time = QTime.currentTime().toString("HH:mm:ss")
-        self.time_label.setText(current_time)
-        data = device.read_data()
-        if device.connection != None:
-            self.temperature_data = data["temperature"]
-            self.humidity_data = data["humidity"]
-            self.pressure_data = data["pressure"]
-
-class settings_window(QWidget):
-    def __init__(self, custom_font, custom_font_bold):
-        super().__init__()
-
-        self.setWindowTitle("Beacon - Settings")
-        self.setFixedSize(600, 400)
-
-        self.custom_font = custom_font
-        self.custom_font_bold = custom_font_bold
-
-        self.create_background()
-
-        # Main layout
-        self.main_layout = QHBoxLayout(self)
-        self.main_layout.setContentsMargins(20, 20, 20, 20)
-        self.main_layout.setSpacing(15)
-
-        self.create_settings_page()
-
-    def create_background(self):
-        image_path = (
-            Path(BASE_DIR) / "assets" / "backgrounds" / "b2.jpg"
-        )
-
-        self.background_image = QPixmap(str(image_path))
-
-        self.background = QLabel(self)
-        self.background.setPixmap(self.background_image)
-        self.background.setScaledContents(True)
-        self.background.setGeometry(0, 0, 600, 400)
-        self.background.lower()
-
-        if self.background_image.isNull():
-            print(f"ERROR: Could not load background: {image_path}")
-
-    def create_settings_page(self):
-
-        # Main vertical layout
-        self.settings_layout = QVBoxLayout()
-        self.settings_layout.setSpacing(15)
-
-        # -------------------------
-        # HEADER
-        # -------------------------
-
-        self.top_layout = QHBoxLayout()
-        self.top_layout.setSpacing(12)
-
-        # Exit button
-        icon_path = check_icon_availability("Sign026.ico")
-
-        self.exit_button = AeroButton(
-            radius=10,
-            shadow=True,
-            hover=True
-        )
-
-        self.exit_button.setIcon(QIcon(str(icon_path)))
-        self.exit_button.setIconSize(QSize(26, 26))
-        self.exit_button.setFixedSize(40, 40)
-        self.exit_button.setToolTip("Close settings")
-        self.exit_button.clicked.connect(self.hide)
-
-        # Header title
-        self.settings_label = QLabel("Settings")
-        self.settings_label.setFont(
-            QFont(self.custom_font, 27)
-        )
-
-        self.settings_label.setStyleSheet("""
-            QLabel {
-                color: #164D35;
-                background: transparent;
-            }
-        """)
-
-        self.top_layout.addWidget(
-            self.exit_button,
-            alignment=Qt.AlignmentFlag.AlignLeft
-        )
-
-        self.top_layout.addWidget(self.settings_label)
-
-        self.top_layout.addStretch()
-
-        self.settings_layout.addLayout(self.top_layout)
-
-        # -------------------------
-        # SETTINGS GLASS FRAME
-        # -------------------------
-
-        self.settings_frame = GlassFrame(
-            radius=20,
-            shadow=True,
-            hover_effect=True,
-            theme="green"
-        )
-
-        self.settings_frame.setFixedSize(540, 275)
-
-        self.settings_frame_layout = QVBoxLayout(
-            self.settings_frame
-        )
-
-        self.settings_frame_layout.setContentsMargins(
-            20, 18, 20, 18
-        )
-
-        self.settings_frame_layout.setSpacing(12)
-
-        # Section heading
-        self.preferences_title = QLabel("Application preferences")
-
-        self.preferences_title.setFont(
-            QFont(self.custom_font, 17)
-        )
-
-        self.preferences_title.setStyleSheet("""
-            QLabel {
-                color: #17623C;
-                background: transparent;
-            }
-        """)
-
-        self.settings_frame_layout.addWidget(
-            self.preferences_title
-        )
-
-        # Placeholder for future settings
-        self.preferences_description = QLabel(
-            "Beacon settings and preferences will appear here."
-        )
-
-        self.preferences_description.setFont(
-            QFont(self.custom_font, 11)
-        )
-
-        self.preferences_description.setWordWrap(True)
-
-        self.preferences_description.setStyleSheet("""
-            QLabel {
-                color: #286C49;
-                background: transparent;
-            }
-        """)
-
-        self.settings_frame_layout.addWidget(
-            self.preferences_description
-        )
-
-        self.settings_frame_layout.addStretch()
-
-        self.settings_layout.addWidget(
-            self.settings_frame,
-            alignment=Qt.AlignmentFlag.AlignCenter
-        )
-
-        self.main_layout.addLayout(self.settings_layout)
-
-class about_window(QWidget):
-    def __init__(self, custom_font, custom_font_bold):
-        super().__init__()
-
-        self.setWindowTitle("Beacon - About")
-        self.setFixedSize(600, 400)
-
-        self.custom_font = custom_font
-        self.custom_font_bold = custom_font_bold
-
-        self.create_background()
-
-        # Main layout
-        self.main_layout = QHBoxLayout(self)
-        self.main_layout.setContentsMargins(20, 20, 20, 20)
-        self.main_layout.setSpacing(15)
-
-        self.create_about_page()
-
-    def create_background(self):
-        image_path = (
-            Path(BASE_DIR) / "assets" / "backgrounds" / "b3.jpg"
-        )
-
-        self.background_image = QPixmap(str(image_path))
-
-        self.background = QLabel(self)
-        self.background.setPixmap(self.background_image)
-        self.background.setScaledContents(True)
-        self.background.setGeometry(0, 0, 600, 400)
-        self.background.lower()
-
-        if self.background_image.isNull():
-            print(f"ERROR: Could not load background: {image_path}")
-
-    def create_about_page(self):
-
-        # Main vertical layout
-        self.about_layout = QVBoxLayout()
-        self.about_layout.setSpacing(15)
-
-        # -------------------------
-        # HEADER
-        # -------------------------
-
-        self.top_layout = QHBoxLayout()
-        self.top_layout.setSpacing(12)
-
-        # Exit button
-        icon_path = check_icon_availability("Sign026.ico")
-
-        self.exit_button = AeroButton(
-            radius=10,
-            shadow=True,
-            hover=True
-        )
-
-        self.exit_button.setIcon(QIcon(str(icon_path)))
-        self.exit_button.setIconSize(QSize(26, 26))
-        self.exit_button.setFixedSize(40, 40)
-        self.exit_button.setToolTip("Close About")
-        self.exit_button.clicked.connect(self.hide)
-
-        # About title
-        self.about_title = QLabel("About this program")
-
-        self.about_title.setFont(
-            QFont(CUSTOM_FONT2, 25)
-        )
-
-        self.about_title.setStyleSheet("""
-            QLabel {
-                color: #164D35;
-                background: transparent;
-            }
-        """)
-
-        # About icon
-        icon_path = check_icon_availability("Alert002.ico")
-
-        self.about_img = QLabel()
-
-        self.about_img.setPixmap(
-            QPixmap(str(icon_path))
-        )
-
-        self.about_img.setScaledContents(True)
-        self.about_img.setFixedSize(30, 30)
-
-        self.top_layout.addWidget(
-            self.exit_button,
-            alignment=Qt.AlignmentFlag.AlignLeft
-        )
-
-        self.top_layout.addWidget(self.about_title)
-
-        self.top_layout.addWidget(
-            self.about_img,
-            alignment=Qt.AlignmentFlag.AlignCenter
-        )
-
-        self.top_layout.addStretch()
-
-        self.about_layout.addLayout(self.top_layout)
-
-        # -------------------------
-        # ABOUT GLASS FRAME
-        # -------------------------
-
-        self.about_frame = GlassFrame(
-            radius=20,
-            shadow=True,
-            hover_effect=True,
-            theme="green"
-        )
-
-        self.about_frame.setFixedSize(550, 250)
-
-        self.about_frame_layout = QVBoxLayout(
-            self.about_frame
-        )
-
-        self.about_frame_layout.setContentsMargins(
-            22, 20, 22, 20
-        )
-
-        self.about_frame_layout.setSpacing(15)
-
-        # Beacon application name
-        self.program_name_label = QLabel(
-            "Beacon - Weather Station"
-        )
-
-        self.program_name_label.setFont(
-            QFont(self.custom_font, 20)
-        )
-
-        self.program_name_label.setStyleSheet("""
-            QLabel {
-                color: #155C38;
-                background: transparent;
-            }
-        """)
-
-        self.about_frame_layout.addWidget(
-            self.program_name_label
-        )
-
-        # Green information label style
-        info_style = """
-            QLabel {
-                color: #164D35;
-                border: 1px solid rgba(255, 255, 255, 210);
-                border-radius: 8px;
-                padding: 5px 9px;
-                background-color: rgba(190, 255, 210, 155);
-            }
-        """
-
-        # Program version
-        self.program_version_label = QLabel(
-            f"Program version: {PROGRAM_VERSION}"
-        )
-
-        self.program_version_label.setFont(
-            QFont(self.custom_font, 12)
-        )
-
-        self.program_version_label.setStyleSheet(
-            info_style
-        )
-
-        self.program_version_label.setFixedHeight(34)
-
-        # Creator information
-        self.creators_label = QLabel(
-            "Created by: Levin Boehler & Dany Da Silva Marques"
-        )
-
-        self.creators_label.setFont(
-            QFont(self.custom_font, 12)
-        )
-
-        self.creators_label.setStyleSheet(
-            info_style
-        )
-
-        self.creators_label.setFixedHeight(34)
-
-        # Add information
-        self.about_frame_layout.addWidget(
-            self.program_version_label
-        )
-
-        self.about_frame_layout.addWidget(
-            self.creators_label
-        )
-
-        self.about_frame_layout.addStretch()
-
-        # Add frame to page
-        self.about_layout.addWidget(
-            self.about_frame,
-            alignment=Qt.AlignmentFlag.AlignCenter
-        )
-
-        self.about_layout.addStretch()
-
-        self.main_layout.addLayout(self.about_layout)
-
-        font_path = (
-            Path(BASE_DIR) / "assets" / "fonts" / "FrutigerAero.ttf"
-        )
-
-        font_id = QFontDatabase.addApplicationFont(
-            str(font_path)
-        )
-
-        if font_id == -1:
-            print("Font loading failed")
-            self.custom_font = "Segoe UI"
-            return
-
-        font_families = QFontDatabase.applicationFontFamilies(
-            font_id
-        )
-
-        self.custom_font = font_families[0]
-
-        print("About font loaded:", self.custom_font)
-
-class connection_window(QWidget):
-    def __init__(self, custom_font, custom_font_bold):
-        super().__init__()
-
-        self.setWindowTitle("Device connection")
-        self.SIZE_H = 400
-        self.SIZE_W = 600
-        self.setFixedSize(self.SIZE_W, self.SIZE_H)
-
-        self.custom_font = custom_font
-        self.custom_font_bold = custom_font_bold
-
-        self.create_background()
-
-        self.create_connection_page()
-
-        self.setLayout(self.connection_layout)
-
-    def create_connection_page(self):
-
-        # Main vertical layout
-        self.connection_layout = QVBoxLayout()
-        self.connection_layout.setSpacing(15)
-
-        # -------------------------
-        # HEADER
-        # -------------------------
-
-        self.top_layout = QHBoxLayout()
-        self.top_layout.setSpacing(12)
-
-        # Exit button
-        icon_path = check_icon_availability("Sign026.ico")
-
-        self.exit_button = AeroButton(
-            radius=10,
-            shadow=True,
-            hover=True
-        )
-
-        self.exit_button.setIcon(QIcon(str(icon_path)))
-        self.exit_button.setIconSize(QSize(26, 26))
-        self.exit_button.setFixedSize(40, 40)
-        self.exit_button.setToolTip("Close Connection")
-        self.exit_button.clicked.connect(self.hide)
-
-        self.title = QLabel("Connection settings")
-
-        self.title.setFont(
-            QFont(CUSTOM_FONT2, 25)
-        )
-
-        self.title.setStyleSheet("""
-            QLabel {
-                color: #000000;
-                background: transparent;
-            }
-        """)
-
-        self.connection_frame = GlassFrame(radius=20, shadow=True, hover_effect=True, theme="blue")
-        self.connection_frame.setFixedSize(540, 275)
-
-        self.v_frame_layout = QVBoxLayout(self.connection_frame)
-        self.h_frame_layout = QHBoxLayout()
-
-        self.setting_comport = QLabel("Set COM port: ")
-        self.setting_comport.setFont(QFont(CUSTOM_FONT2, 12))
-        self.setting_comport.setFixedHeight(32)
-        self.setting_comport.setFixedWidth(self.SIZE_W / 2 - 30) # This is so the box scales automatically with the screen size 
-        # Green information label style
-        settings_style = """
-            QLabel {
-                color: #164D35;
-                border: 1px solid rgba(255, 255, 255, 210);
-                border-radius: 8px;
-                padding: 5px 9px;
-                background-color: rgba(190, 255, 210, 155);
-            }
-        """
-
-        self.setting_comport.setStyleSheet(settings_style)
-
-        self.v_frame_layout.addWidget(self.setting_comport, Qt.AlignLeft)
-        self.h_frame_layout.addLayout(self.v_frame_layout, Qt.AlignLeft)
-
-        self.top_layout.addWidget(self.exit_button, Qt.AlignLeft)
-        self.top_layout.addWidget(self.title, Qt.AlignLeft)
-        self.connection_layout.addLayout(self.top_layout)
-        self.connection_layout.addStretch()
-        self.connection_layout.addWidget(self.connection_frame)
-
-    def create_background(self):
-        image_path = (
-            Path(BASE_DIR) / "assets" / "backgrounds" / "b4.jpg"
-        )
-
-        self.background_image = QPixmap(str(image_path))
-
-        self.background = QLabel(self)
-        self.background.setPixmap(self.background_image)
-        self.background.setScaledContents(True)
-        self.background.setGeometry(0, 0, 600, 400)
-        self.background.lower()
-
-        if self.background_image.isNull():
-            print(f"ERROR: Could not load background: {image_path}")
-    
 if __name__ == "__main__":
-    CUSTOM_FONT1, CUSTOM_FONT2 = load_fonts()
-    device = data_handler.ESP32("COM3", 115200)
-    s_window = settings_window(CUSTOM_FONT1, CUSTOM_FONT2)
-    abt_window = about_window(CUSTOM_FONT1, CUSTOM_FONT2)
-    con_window = connection_window(CUSTOM_FONT1, CUSTOM_FONT2)
-    m_window = main_window(s_window, abt_window, con_window, CUSTOM_FONT1, CUSTOM_FONT2)
-    sys.exit(app.exec())
+    main()

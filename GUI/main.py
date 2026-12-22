@@ -6,9 +6,10 @@
 # - Dany Da Silva Marques (Co-Programmer, Algorithm specialist)
 # - ChatGPT (Mostly debugging and when levin is lazy some of the GUI code)
 #
-# Please give this project a 60/60 :D -levin & dany
+# Please give this project a 60/60 :D - levin & dany
 # Started: 13.12.2026
-# Updated: 13.12.2026
+# Updated: 19.12.2026
+# At 16.12 on 20:02 this code officially surpassed 1000 lines of code! 🤪🤪🪄
 # ============================================================
 
 import csv
@@ -44,11 +45,18 @@ from PySide6.QtWidgets import (
     QStackedWidget
 )
 
+from PySide6.QtGui import (
+    QPixmap
+)
+
 
 APP_NAME = "BEACON - DEV VERSION 1.1.0"
 BAUD_RATE = 115200
 SERIAL_TIMEOUT = 0.25
+APP_HEIGHT = 850
+APP_WIDTH = 760
 LOG_DIRECTORY = Path(__file__).resolve().parent / "logs"
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 class DataLogger:
     """Writes each accepted sensor message to a timestamped CSV file."""
@@ -264,7 +272,7 @@ class BeaconWindow(QMainWindow):
 
         # Set the main window properties.
         self.setWindowTitle(APP_NAME)
-        self.setFixedSize(850, 760)
+        self.setFixedSize(APP_HEIGHT, APP_WIDTH)
 
         # Keep references to background and test-mode objects.
         self.worker = None
@@ -292,6 +300,7 @@ class BeaconWindow(QMainWindow):
         self.test_pressure = 1013.0
 
         # Build the toolbar and the main application panels.
+        self.create_background()
         self.build_toolbar()
         self.build_interface()
 
@@ -499,6 +508,20 @@ class BeaconWindow(QMainWindow):
         # Add all of them to the layout
 
         health_layout.addWidget(sensor_group)
+
+    def create_background(self):
+        # Get the image path
+        image_path = ASSETS_DIR / "backgrounds" / "b1.jpg"
+        # Create a Pixel Map of the image
+        background_image = QPixmap(str(image_path))
+        # Create a Label where the image will be inserted
+        background = QLabel(self)
+        background.setPixmap(background_image)
+        background.setScaledContents(True)
+        # Put the background into the background 😁
+        background.lower()
+        background.setGeometry(0, 0, APP_HEIGHT, APP_WIDTH)
+
     def log(self, message, level="INFO"):
         # Create a local timestamp for every diagnostic message.
         timestamp = datetime.now().strftime("%H:%M:%S")

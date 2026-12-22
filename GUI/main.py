@@ -12,6 +12,8 @@
 #
 
 # Graphical User Interface Library
+from typing import Optional
+
 from PySide6.QtWidgets import (
     QApplication,
     QWidget,
@@ -21,9 +23,10 @@ from PySide6.QtWidgets import (
     QPushButton,
     QHBoxLayout,
     QGraphicsDropShadowEffect,
-    QGraphicsBlurEffect,
     QStyle,
-    QStyleOptionButton
+    QFormLayout,
+    QStyleOptionButton,
+    QComboBox
 )
 from PySide6.QtCore import (
     QSize,
@@ -777,7 +780,7 @@ class AboutWindow(BackgroundWindow):
         close_button.setIcon(load_icon("Sign026.ico"))
         close_button.setIconSize(QSize(24, 24))
         close_button.setFixedSize(42, 42)
-        close_button.setToolTip("Close Settings")
+        close_button.setToolTip("Close about window")
         close_button.clicked.connect(self.hide)
 
         title = QLabel("About Beacon")
@@ -791,10 +794,6 @@ class AboutWindow(BackgroundWindow):
         panel = GlassFrame(theme="green", radius=20)
         panel.setMaximumWidth(540)
         panel_layout = QVBoxLayout(panel)
-
-        heading = QLabel("Beacon - Weather Station")
-        heading.setFont(QFont(bold_font, 20))
-        heading.setStyleSheet("color: #155C38; background: transparent;")
 
         version = QLabel("Program version: " + PROGRAM_VERSION)
         creator = QLabel("Created by: Levin Boehler & Dany Da Silva Marques")
@@ -810,6 +809,65 @@ class AboutWindow(BackgroundWindow):
         root.addWidget(panel, alignment=Qt.AlignmentFlag.AlignCenter)
         root.addStretch()
 
+class ConnectionWindow(BackgroundWindow):
+    def __init__(self, regular_font: str, bold_font: str):
+        # This is basically just a copy of the settingswindow just with modified parameters
+        super().__init__("b4.jpg")
+        self.setWindowTitle("Device connection")
+        self.resize(600, 400)
+        self.regular_font = regular_font
+        self.bold_font = bold_font
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 20, 22, 20)
+        root.setSpacing(16)
+
+        header = QHBoxLayout()
+        close_button = AeroButton()
+        close_button.setIcon(load_icon("Sign026.ico"))
+        close_button.setIconSize(QSize(24, 24))
+        close_button.setFixedSize(42, 42)
+        close_button.setToolTip("Close connection settings")
+        close_button.clicked.connect(self.hide)
+
+        title = QLabel("Connection settings")
+        title.setFont(QFont(regular_font, 24))
+        title.setStyleSheet("color: #164D35; background: transparent;")
+        header.addWidget(close_button)
+        header.addWidget(title)
+        header.addStretch()
+        root.addLayout(header)
+
+        panel = GlassFrame(theme="blue", radius=20)
+        panel.setMaximumWidth(540)
+        form = QFormLayout(panel)
+        form.setContentsMargins(22, 20, 22, 20)
+        form.setSpacing(14)
+
+        # Add device detection here
+
+        self.baud_combo = QComboBox()
+        self.baud_combo.addItems(["9600", "57600", "115200", "230400"])
+        self.baud_combo.setcurrentText(str(DEFAULT_BAUDRATE))
+        self.baud_combo.setMinimumHeight(36)
+
+        form.addRow("Baud rate:", self.baud_combo)
+
+        root.addWidget(panel, alignment=Qt.AlignmentFlag.AlignCenter)
+
+        note = QLabel("Select your ESP32, then choose Connect.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #164D35; background: transparent;")
+        root.addWidget(note)
+
+        self.connect_button = AeroButton("Connect to ESP32")
+        self.connect_button.clicked.connect(self._request_connection)
+        root.addWidget(self.connect_button, alignment=Qt.AlignmentFlag.AlignRight)
+
+    def _request_connection(self) -> None:
+        pass        
+
+
 
 def main() -> int:
     regular_font, bold_font = load_fonts()
@@ -817,8 +875,6 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("Beacon Weather Station")
 
-    test = SettingsWindow(regular_font, bold_font)
-    test.show()
     return app.exec()
 
 if __name__ == "__main__":

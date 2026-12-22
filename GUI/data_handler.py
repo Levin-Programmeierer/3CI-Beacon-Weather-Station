@@ -11,6 +11,7 @@ class ESP32:
         self.port = port
         self.baudrate = baudrate
         self.connection = None
+        self.connect()
 
     def connect(self):
         # Connect to the esp32
